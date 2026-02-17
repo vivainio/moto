@@ -1,5 +1,6 @@
-import json
+import os
 import pickle
+import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,17 +37,32 @@ class PersistenceManager:
 
         with backend_lock:
             saved = []
+            errors = {}
             for backend_dict in BackendDict._instances:
                 service_name = backend_dict.service_name
                 if self._should_persist(service_name):
                     filepath = path / f"{service_name}.pkl"
-                    data = dict(backend_dict.items())
-                    with open(filepath, "wb") as f:
-                        pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
-                    saved.append(service_name)
+                    try:
+                        data = dict(backend_dict.items())
+                        fd, tmp_path = tempfile.mkstemp(
+                            dir=path, suffix=".tmp"
+                        )
+                        try:
+                            with os.fdopen(fd, "wb") as f:
+                                pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
+                            os.replace(tmp_path, filepath)
+                        except BaseException:
+                            os.unlink(tmp_path)
+                            raise
+                        saved.append(service_name)
+                    except Exception as e:
+                        errors[service_name] = str(e)
 
         self._last_save = datetime.now(timezone.utc).isoformat()
-        return {"status": "ok", "services": saved, "timestamp": self._last_save}
+        result: dict = {"status": "ok", "services": saved, "timestamp": self._last_save}
+        if errors:
+            result["errors"] = errors
+        return result
 
     def load_state(self) -> dict:
         """Load pickled state from disk, replacing in-memory backends."""
@@ -61,21 +77,28 @@ class PersistenceManager:
 
         with backend_lock:
             loaded = []
+            errors = {}
             for filepath in sorted(path.glob("*.pkl")):
                 service_name = filepath.stem
                 if not self._should_persist(service_name):
                     continue
-                with open(filepath, "rb") as f:
-                    data = pickle.load(f)  # noqa: S301
-                backend_dict = self._get_or_create_backend_dict(service_name)
-                if backend_dict is not None:
-                    backend_dict.clear()
-                    backend_dict.update(data)
-                    if backend_dict not in BackendDict._instances:
-                        BackendDict._instances.append(backend_dict)
-                    loaded.append(service_name)
+                try:
+                    with open(filepath, "rb") as f:
+                        data = pickle.load(f)  # noqa: S301
+                    backend_dict = self._get_or_create_backend_dict(service_name)
+                    if backend_dict is not None:
+                        backend_dict.clear()
+                        backend_dict.update(data)
+                        if backend_dict not in BackendDict._instances:
+                            BackendDict._instances.append(backend_dict)
+                        loaded.append(service_name)
+                except Exception as e:
+                    errors[service_name] = str(e)
 
-        return {"status": "ok", "services": loaded}
+        result: dict = {"status": "ok", "services": loaded}
+        if errors:
+            result["errors"] = errors
+        return result
 
     def _get_or_create_backend_dict(self, service_name: str):  # type: ignore[return]
         """Find the BackendDict for a service. Uses the backends module registry."""
