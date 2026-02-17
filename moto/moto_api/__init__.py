@@ -69,3 +69,8 @@ state_manager.register_default_transition(
 Recorder, used to record calls to Moto and replay them later
 """
 recorder = _internal.Recorder()
+
+"""
+PersistenceManager, used to save/load backend state to/from disk
+"""
+persistence_manager = _internal.PersistenceManager()

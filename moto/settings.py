@@ -206,3 +206,9 @@ def load_iam_aws_managed_policies() -> bool:
 #
 def iot_use_valid_cert() -> bool:
     return default_user_config.get("iot", {}).get("use_valid_cert", False)
+
+
+# Pickle-based state persistence
+MOTO_PERSIST_PATH = os.environ.get("MOTO_PERSIST_PATH", "")  # empty = disabled
+MOTO_PERSIST_INTERVAL = int(os.environ.get("MOTO_PERSIST_INTERVAL", "0"))  # seconds, 0 = shutdown only
+MOTO_PERSIST_SERVICES = os.environ.get("MOTO_PERSIST_SERVICES", "")  # comma-separated, empty = all

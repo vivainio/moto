@@ -1263,6 +1263,10 @@ class FakePatchGroup:
         self.default_associations = latest_patch_baselines[self.region_name]
 
 
+def _defaultdict_dict() -> defaultdict[str, dict[str, str]]:
+    return defaultdict(dict)
+
+
 class SimpleSystemManagerBackend(BaseBackend):
     """
     Moto supports the following default parameters out of the box:
@@ -1280,7 +1284,7 @@ class SimpleSystemManagerBackend(BaseBackend):
         self._parameters = ParameterDict(account_id, region_name)
 
         self._resource_tags: defaultdict[str, defaultdict[str, dict[str, str]]] = (
-            defaultdict(lambda: defaultdict(dict))
+            defaultdict(_defaultdict_dict)
         )
         self._commands: list[Command] = []
         self._errors: list[str] = []

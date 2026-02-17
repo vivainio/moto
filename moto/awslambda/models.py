@@ -1513,6 +1513,20 @@ class LambdaStorage:
         # function-arn -> alias -> LambdaAlias
         self._aliases: dict[str, dict[str, LambdaAlias]] = defaultdict(lambda: {})
 
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state["_arns"] = dict(state["_arns"])
+        state["_aliases"] = dict(state["_aliases"])
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        arns = state.pop("_arns")
+        aliases = state.pop("_aliases")
+        self.__dict__.update(state)
+        self._arns = weakref.WeakValueDictionary(arns)
+        self._aliases = defaultdict(lambda: {})
+        self._aliases.update(aliases)
+
     def _get_latest(self, name: str) -> LambdaFunction:
         return self._functions[name]["latest"]
 
@@ -1849,6 +1863,16 @@ class LayerStorage:
         self._arns: weakref.WeakValueDictionary[str, LambdaFunction] = (
             weakref.WeakValueDictionary()
         )
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state["_arns"] = dict(state["_arns"])
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        arns = state.pop("_arns")
+        self.__dict__.update(state)
+        self._arns = weakref.WeakValueDictionary(arns)
 
     def _find_layer_by_name_or_arn(self, name_or_arn: str) -> Layer:
         if name_or_arn in self._layers:

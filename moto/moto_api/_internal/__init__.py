@@ -1,5 +1,6 @@
 from .models import moto_api_backend
 from .moto_random import MotoRandom
+from .persistence.models import PersistenceManager  # noqa
 from .recorder.models import Recorder  # noqa
 from .state_manager import StateManager  # noqa
 

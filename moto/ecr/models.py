@@ -449,6 +449,15 @@ class ECRBackend(BaseBackend):
         self.registry_scanning_configuration_update_lock = threading.RLock()
         self.tagger = TaggingService(tag_name="tags")
 
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        del state["registry_scanning_configuration_update_lock"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self.registry_scanning_configuration_update_lock = threading.RLock()
+
         self.scan_finding_results: list[dict[str, Any]] = []
 
     @staticmethod

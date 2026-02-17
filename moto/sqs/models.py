@@ -290,6 +290,15 @@ class Queue(CloudFormationModel):
         ):
             raise InvalidAttributeValue("MaximumMessageSize")
 
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        del state["_messages_lock"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._messages_lock = Condition()
+
     @property
     def name(self) -> str:
         return self._name
