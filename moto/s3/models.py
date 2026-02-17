@@ -1759,7 +1759,32 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
         self._pagination_tokens: dict[str, str] = {}
         self.inventory_configs: dict[str, FakeBucketInventoryConfiguration] = {}
 
+        # File-backed persistence
+        from moto.settings import S3_PERSIST_DIR
+
+        if S3_PERSIST_DIR:
+            from .persistence import S3PersistenceManager
+
+            self._persistence: Optional["S3PersistenceManager"] = (
+                S3PersistenceManager(account_id, get_partition(region_name))
+            )
+            self._load_persisted_state()
+        else:
+            self._persistence = None
+
+    def _load_persisted_state(self) -> None:
+        if not self._persistence:
+            return
+        for bucket in self._persistence.load_all_buckets_and_objects():
+            self.buckets[bucket.name] = bucket
+            s3_backends.bucket_accounts[bucket.name] = (
+                bucket.partition,
+                self.account_id,
+            )
+
     def reset(self) -> None:
+        if self._persistence:
+            self._persistence.clear_all()
         # For every key and multipart, Moto opens a TemporaryFile to write the value of those keys
         # Ensure that these TemporaryFile-objects are closed, and leave no filehandles open
         #
@@ -1921,6 +1946,8 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
             detail=notification_detail,
         )
 
+        if self._persistence:
+            self._persistence.save_bucket_metadata(new_bucket)
         return new_bucket
 
     def create_table_storage_bucket(self, region_name: str) -> FakeTableStorageBucket:
@@ -1960,6 +1987,8 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
             return None
         else:
             s3_backends.bucket_accounts.pop(bucket_name, None)
+            if self._persistence:
+                self._persistence.delete_bucket_dir(bucket_name)
             return self.buckets.pop(bucket_name)
 
     def delete_table_storage_bucket(self, bucket_name: str) -> Optional[FakeBucket]:
@@ -1980,7 +2009,10 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
         return bucket.accelerate_configuration
 
     def put_bucket_versioning(self, bucket_name: str, status: str) -> None:
-        self.get_bucket(bucket_name).versioning_status = status
+        bucket = self.get_bucket(bucket_name)
+        bucket.versioning_status = status
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def get_bucket_versioning(self, bucket_name: str) -> Optional[str]:
         return self.get_bucket(bucket_name).versioning_status
@@ -2121,19 +2153,30 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
          - Only statements with principal=* are taken into account
          - Conditions are not taken into account
         """
-        self.get_bucket(bucket_name).policy = policy
+        bucket = self.get_bucket(bucket_name)
+        bucket.policy = policy
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def delete_bucket_policy(self, bucket_name: str) -> None:
         bucket = self.get_bucket(bucket_name)
         bucket.policy = None
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def put_bucket_encryption(
         self, bucket_name: str, encryption: dict[str, Any]
     ) -> None:
-        self.get_bucket(bucket_name).encryption = encryption
+        bucket = self.get_bucket(bucket_name)
+        bucket.encryption = encryption
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def delete_bucket_encryption(self, bucket_name: str) -> None:
-        self.get_bucket(bucket_name).encryption = None
+        bucket = self.get_bucket(bucket_name)
+        bucket.encryption = None
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def get_bucket_ownership_controls(
         self, bucket_name: str
@@ -2183,10 +2226,14 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
     ) -> None:
         bucket = self.get_bucket(bucket_name)
         bucket.set_lifecycle(rules)
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def delete_bucket_lifecycle(self, bucket_name: str) -> None:
         bucket = self.get_bucket(bucket_name)
         bucket.delete_lifecycle()
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def put_bucket_website(
         self, bucket_name: str, website_configuration: bytes
@@ -2292,6 +2339,12 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
                 notify_event_name,
                 bucket,
                 new_key,
+            )
+
+        if self._persistence:
+            self._persistence.save_object(bucket_name, new_key)
+            self._persistence.save_version_list(
+                bucket_name, key_name, bucket.keys.getlist(key_name, [])
             )
 
         return new_key
@@ -2514,16 +2567,22 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
         """
         bucket = self.get_bucket(bucket_name)
         bucket.set_cors(cors_rules)
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def put_bucket_logging(
         self, bucket_name: str, logging_config: dict[str, Any]
     ) -> None:
         bucket = self.get_bucket(bucket_name)
         bucket.set_logging(logging_config, self)
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def delete_bucket_cors(self, bucket_name: str) -> None:
         bucket = self.get_bucket(bucket_name)
         bucket.delete_cors()
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def delete_public_access_block(self, bucket_name: str) -> None:
         bucket = self.get_bucket(bucket_name)
@@ -2550,6 +2609,8 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
         """
         bucket = self.get_bucket(bucket_name)
         bucket.set_notification_configuration(notification_config)
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def put_bucket_accelerate_configuration(
         self, bucket_name: str, accelerate_configuration: str
@@ -2874,6 +2935,8 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
         try:
             if not bucket.is_versioned:
                 bucket.keys.pop(key_name)
+                if self._persistence:
+                    self._persistence.delete_key_dir(bucket_name, key_name)
                 notifications.send_event(
                     self.account_id,
                     notifications.S3NotificationEvent.OBJECT_REMOVED_DELETE_EVENT,
@@ -2885,6 +2948,12 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
                     delete_marker = self._set_delete_marker(bucket_name, key_name)
                     response_meta["version-id"] = delete_marker.version_id
                     response_meta["delete-marker"] = "true"
+                    if self._persistence:
+                        self._persistence.save_version_list(
+                            bucket_name,
+                            key_name,
+                            bucket.keys.getlist(key_name, []),
+                        )
                 else:
                     if key_name not in bucket.keys:
                         raise KeyError
@@ -2917,6 +2986,11 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
                             if str(key.version_id) != str(version_id)
                         ],
                     )
+
+                    if self._persistence:
+                        self._persistence.delete_object_version(
+                            bucket_name, key_name, version_id
+                        )
 
                     if not bucket.keys.getlist(key_name):
                         bucket.keys.pop(key_name)
@@ -3042,6 +3116,8 @@ class S3Backend(BaseBackend, CloudWatchMetricProvider):
     def put_bucket_acl(self, bucket_name: str, acl: Optional[FakeAcl]) -> None:
         bucket = self.get_bucket(bucket_name)
         bucket.set_acl(acl)
+        if self._persistence:
+            self._persistence.save_bucket_metadata(bucket)
 
     def get_bucket_acl(self, bucket_name: str) -> Optional[FakeAcl]:
         bucket = self.get_bucket(bucket_name)
