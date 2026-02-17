@@ -47,6 +47,8 @@ SKIP_REQUIRES_DOCKER = bool(os.environ.get("TESTS_SKIP_REQUIRES_DOCKER", False))
 
 LAMBDA_DATA_DIR = os.environ.get("MOTO_LAMBDA_DATA_DIR", "/tmp/data")
 
+S3_PERSIST_DIR = os.environ.get("MOTO_S3_PERSIST_DIR", "")
+
 
 def get_sf_execution_history_type() -> str:
     """
