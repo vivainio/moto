@@ -1,3 +1,4 @@
+from .persistence.responses import PersistenceResponse
 from .recorder.responses import RecorderResponse
 from .responses import MotoAPIResponse
 
@@ -5,6 +6,7 @@ url_bases = [r"https?://motoapi\.amazonaws\.com"]
 
 response_instance = MotoAPIResponse()
 recorder_response = RecorderResponse()
+persistence_response = PersistenceResponse()
 
 url_paths = {
     "{0}/moto-api/$": response_instance.dashboard,
@@ -34,4 +36,7 @@ url_paths = {
     "{0}/moto-api/recorder/upload-recording": recorder_response.upload_recording,
     "{0}/moto-api/recorder/download-recording": recorder_response.download_recording,
     "{0}/moto-api/recorder/replay-recording": recorder_response.replay_recording,
+    "{0}/moto-api/persist/save": persistence_response.save,
+    "{0}/moto-api/persist/load": persistence_response.load,
+    "{0}/moto-api/persist/status": persistence_response.status,
 }

@@ -17,6 +17,11 @@ from moto.moto_server.werkzeug_app import (
 
 
 def signal_handler(signum: Any, frame: Any) -> None:
+    from moto.moto_api import persistence_manager
+
+    if persistence_manager.enabled:
+        persistence_manager.save_state()
+        persistence_manager.stop_autosave()
     sys.exit(0)
 
 
@@ -65,6 +70,12 @@ def main(argv: Optional[list[str]] = None) -> None:
         signal.signal(signal.SIGTERM, signal_handler)
     except Exception:
         pass  # ignore "ValueError: signal only works in main thread"
+
+    from moto.moto_api import persistence_manager
+
+    if persistence_manager.enabled:
+        persistence_manager.load_state()
+        persistence_manager.start_autosave()
 
     # Wrap the main application
     main_app = DomainDispatcherApplication(create_backend_app)
